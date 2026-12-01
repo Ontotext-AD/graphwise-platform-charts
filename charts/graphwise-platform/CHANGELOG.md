@@ -2,6 +2,17 @@
 
 Changelog for the Graphwise Platform Helm chart.
 
+## 0.6.0
+
+### Updated
+
+- Updated `poolparty` chart to version 1.1.3
+- Updated Elasticsearch to version 9.5.7 (`ontotext/poolparty-elasticsearch:9.5.7`)
+- Updated Keycloak to version 2.6.3 (`ontotext/poolparty-keycloak:2.6.3`)
+- Updated `adf` chart to version 1.1.2
+- Updated `graphviews` chart to version 0.2.2
+- Updated `semantic-workbench` chart to version 1.1.2
+
 ## 0.5.0
 
 ### Breaking

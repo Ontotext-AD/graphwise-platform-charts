@@ -111,7 +111,7 @@ elasticsearch:
   image:
     registry: docker.io
     repository: ontotext/poolparty-elasticsearch
-    tag: 9.4.8
+    tag: 9.5.7
     digest: ""
 
   # Number of Elasticsearch nodes to deploy in the cluster.
@@ -269,7 +269,7 @@ keycloak:
   image:
     registry: docker.io
     repository: ontotext/poolparty-keycloak
-    tag: 2.6.2
+    tag: 2.6.3
     digest: ""
 
   # Number of Keycloak instances to deploy.
