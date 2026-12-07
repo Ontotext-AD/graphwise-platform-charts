@@ -30,6 +30,7 @@ kubectl create namespace "${CNPG_NAMESPACE}" || true
 kubectl create namespace "${CERT_MANAGER_NAMESPACE}" || true
 kubectl create namespace "${ECK_NAMESPACE}" || true
 kubectl create namespace "${KEYCLOAK_NAMESPACE}" || true
+kubectl create namespace "${PLATFORM_NAMESPACE}" || true
 
 #
 # Elastic Cloud on Kubernetes (ECK) Operator

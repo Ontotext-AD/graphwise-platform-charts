@@ -2,6 +2,17 @@
 
 Changelog for the Graphwise Platform Helm chart.
 
+## 0.6.1
+
+### Updated
+
+- Updated the Keycloak provisioning to run even when Keycloak is disabled to allow provisioning of externally managed
+  Keycloak instances.
+
+### Fixed
+
+- Disabled the Keycloak Ingress when Keycloak is disabled
+
 ## 0.6.0
 
 ### Updated

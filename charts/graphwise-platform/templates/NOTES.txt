@@ -30,7 +30,7 @@ Keycloak is disabled
 {{- end }}
 {{ "" }}
 
-{{- if .Values.keycloak_postgres.enabled }}
+{{- if and .Values.keycloak.enabled .Values.keycloak_postgres.enabled }}
 Keycloak PostgreSQL is enabled
   image: {{ include "graphwise-platform.keycloak_postgres.image" . }}
   replicas: {{ .Values.keycloak_postgres.replicas }}
