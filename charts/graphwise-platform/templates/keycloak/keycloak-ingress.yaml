@@ -1,4 +1,4 @@
-{{- if .Values.keycloak.ingress.enabled }}
+{{- if and .Values.keycloak.enabled .Values.keycloak.ingress.enabled }}
 {{- $keycloak_url := urlParse (include "graphwise-platform.keycloak.url" .) -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress

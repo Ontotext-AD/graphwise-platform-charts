@@ -1,4 +1,4 @@
-{{- if and .Values.keycloak.enabled .Values.keycloak_provision.enabled }}
+{{- if .Values.keycloak_provision.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

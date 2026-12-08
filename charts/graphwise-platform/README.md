@@ -44,6 +44,11 @@ For production deployment, you should manage all controllers and required databa
 also choose to use your own existing databases instead of provisioning fresh ones. Make sure to update all affected
 configuratiosn in `values.yaml`.
 
+Alternatively, if you cannot use Kubernetes operators and controllers, you can check the helper
+script [dependencies.sh](../../scripts/dependencies.sh) and the related manifests
+in [dependencies/](../../scripts/dependencies). These will deploy all necessary services for the Graphwise Platform,
+such as Keycloak, Elasticsearch, PostgreSQL, but treat them as **examples** and not as production-ready deployments.
+
 ### Licenses
 
 Graphwise software requires commercial licenses to run, so you have to create the following secrets:

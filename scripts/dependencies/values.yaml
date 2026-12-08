@@ -1,0 +1,17 @@
+#
+# Example configuration for the graphwise-platform Hewl mchart when dependencies are installed manually in the cluster
+# without controllers and operators.
+#
+
+elasticsearch:
+  enabled: false
+
+keycloak:
+  enabled: false
+
+keycloak_postgres:
+  enabled: false
+
+graphrag:
+  workflows_postgres:
+    enabled: false
