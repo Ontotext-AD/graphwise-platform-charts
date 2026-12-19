@@ -38,6 +38,22 @@ jobs:
         name: Run chart-testing (lint)
         run: ct lint --all --chart-dirs charts/ --config ct.yaml
 
+      # ct lint renders the chart only with its default values, where the Graph Modeling addons are disabled, so their
+      # templates are never rendered. Render them explicitly, together with the upgrade stage values.
+      - id: render_platform_addons
+        name: Render the platform chart with all Graph Modeling addons
+        run: |
+          helm repo add ontotext https://maven.ontotext.com/repository/helm-public/
+          helm repo add poolparty https://poolparty-semantic-suite.github.io/charts
+          helm repo add graphrag https://poolparty-semantic-suite.github.io/graphrag-charts
+          helm repo add graph-automation https://poolparty-semantic-suite.github.io/graph-automation-charts
+          helm dependency build charts/graphwise-platform
+          addons=(--set adf.enabled=true --set semantic-workbench.enabled=true --set graphviews.enabled=true --set mirror-app.enabled=true)
+          helm template graphwise-platform charts/graphwise-platform "${addons[@]}" > /dev/null
+          helm template graphwise-platform charts/graphwise-platform "${addons[@]}" --set secrets.autogenerate=true > /dev/null
+          helm template graphwise-platform charts/graphwise-platform "${addons[@]}" \
+            --values charts/graphwise-platform/examples/upgrade-0.7.0/stage-2.yaml > /dev/null
+
       - id: run_trivy_config
         name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

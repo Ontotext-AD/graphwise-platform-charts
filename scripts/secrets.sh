@@ -23,6 +23,10 @@ export GRAPHDB_CLUSTER_TOKEN_SECRET_NAME="graphdb-cluster-token"
 export GRAPH_MODELING_SECRET_PROPERTIES_SECRET_NAME="graph-modeling-secret-properties"
 export GRAPH_MODELING_ADMIN_CREDENTIALS_SECRET_NAME="graph-modeling-admin-credentials"
 
+export ADF_KEYCLOAK_CLIENT_SECRET_NAME="adf-keycloak-client"
+export SEMANTIC_WORKBENCH_KEYCLOAK_CLIENT_SECRET_NAME="semantic-workbench-keycloak-client"
+export GRAPHVIEWS_KEYCLOAK_CLIENT_SECRET_NAME="graphviews-keycloak-client"
+
 export GRAPH_AUTOMATION_WORKFLOWS_ENCRYPTION_SECRET_NAME="graph-automation-workflows-encryption"
 export GRAPH_AUTOMATION_WORKFLOWS_TASK_RUNNERS_TOKEN_SECRET_NAME="graph-automation-workflows-task-runners-token"
 export GRAPH_AUTOMATION_WORKFLOWS_POSTGRES_PASSWORD_SECRET_NAME="graph-automation-workflows-postgres-password"
@@ -61,7 +65,8 @@ usage() {
   echo
   echo "Available functions:"
   echo " cleanup_secrets"
-  echo " create_secrets"
+  echo " create_secrets          Creates missing Secrets and adds missing addon client secrets to existing ones."
+  echo "                         Safe to run again, for example when upgrading the platform."
 }
 
 check_binary() {
@@ -84,6 +89,72 @@ secret_exists() {
   kubectl -n "$namespace" get secret "$secret_name" >/dev/null 2>&1
 }
 
+# Prints the decoded value of a key in a Secret, or nothing if the Secret or the key does not exist.
+secret_value() {
+  local namespace="$1"
+  local secret_name="$2"
+  local key="$3"
+  local encoded
+
+  secret_exists "$namespace" "$secret_name" || return 0
+  encoded="$(kubectl -n "$namespace" get secret "$secret_name" -o go-template="{{ with index .data \"$key\" }}{{ . }}{{ end }}")"
+  if [[ -n "$encoded" ]]; then
+    printf '%s' "$encoded" | base64 -d
+  fi
+}
+
+#
+# Ensures that Keycloak and an addon use the same secret for the addon's dedicated Keycloak client.
+# The Keycloak 2.7.0 realm migration creates the client with the value from the Keycloak Secret, and the addon reads it
+# from its own Secret. Existing values are kept: the value is generated only if neither side has it.
+# Values are passed through files, not command-line arguments.
+#
+ensure_addon_client_secret() {
+  local keycloak_key="$1"
+  local addon_secret_name="$2"
+  local addon_key="$3"
+  local keycloak_value addon_value value tmp
+
+  if ! secret_exists ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}; then
+    echo "Error: Secret ${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} does not exist" >&2
+    return 1
+  fi
+
+  keycloak_value="$(secret_value ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} "$keycloak_key")"
+  addon_value="$(secret_value ${PLATFORM_NAMESPACE} "$addon_secret_name" "$addon_key")"
+
+  if [[ -n "$keycloak_value" && -n "$addon_value" && "$keycloak_value" != "$addon_value" ]]; then
+    echo "Error: ${keycloak_key} in ${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} and ${addon_key}" \
+         "in ${PLATFORM_NAMESPACE}/${addon_secret_name} differ. Set both to the same value." >&2
+    return 1
+  fi
+
+  value="${keycloak_value:-${addon_value:-$(openssl rand -hex 16)}}"
+  tmp="$(mktemp -d)"
+  chmod 700 "$tmp"
+  printf '%s' "$value" > "$tmp/value"
+
+  if [[ -n "$keycloak_value" ]]; then
+    echo "Key ${keycloak_key} in ${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} already exists, skipping..."
+  else
+    printf '{"data":{"%s":"%s"}}' "$keycloak_key" "$(base64 -w 0 < "$tmp/value")" > "$tmp/patch.json"
+    kubectl --namespace ${KEYCLOAK_NAMESPACE} patch secret ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} \
+            --type merge --patch-file "$tmp/patch.json"
+  fi
+
+  if [[ -n "$addon_value" ]]; then
+    echo "Key ${addon_key} in ${PLATFORM_NAMESPACE}/${addon_secret_name} already exists, skipping..."
+  elif secret_exists ${PLATFORM_NAMESPACE} "$addon_secret_name"; then
+    printf '{"data":{"%s":"%s"}}' "$addon_key" "$(base64 -w 0 < "$tmp/value")" > "$tmp/patch.json"
+    kubectl --namespace ${PLATFORM_NAMESPACE} patch secret "$addon_secret_name" --type merge --patch-file "$tmp/patch.json"
+  else
+    kubectl --namespace ${PLATFORM_NAMESPACE} create secret generic "$addon_secret_name" \
+            --from-file="${addon_key}=$tmp/value"
+  fi
+
+  rm -rf "$tmp"
+}
+
 cleanup_secrets() {
   # Keycloak
   if secret_exists ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_ADMIN_CREDENTIALS_SECRET_NAME}; then
@@ -95,6 +166,13 @@ cleanup_secrets() {
   if secret_exists ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}; then
     kubectl -n ${KEYCLOAK_NAMESPACE} delete secret ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}
   fi
+  # Addon Keycloak clients
+  for secret_name in ${ADF_KEYCLOAK_CLIENT_SECRET_NAME} ${SEMANTIC_WORKBENCH_KEYCLOAK_CLIENT_SECRET_NAME} \
+                     ${GRAPHVIEWS_KEYCLOAK_CLIENT_SECRET_NAME}; do
+    if secret_exists ${PLATFORM_NAMESPACE} "$secret_name"; then
+      kubectl -n ${PLATFORM_NAMESPACE} delete secret "$secret_name"
+    fi
+  done
   # GraphDB
   if secret_exists ${PLATFORM_NAMESPACE} ${GRAPHDB_INITIAL_USERS_SECRET_NAME}; then
     kubectl -n ${PLATFORM_NAMESPACE} delete secret ${GRAPHDB_INITIAL_USERS_SECRET_NAME}
@@ -195,6 +273,17 @@ create_secrets() {
             --from-literal=PPGS_KEYCLOAK_LOGIN_CLIENTSECRET="${GRAPH_MODELING_GRAPH_SEARCH_KEYCLOAK_LOGIN_CLIENTSECRET}" \
             --from-literal=RECOMMENDER_KEYCLOAK_LOGIN_CLIENTSECRET="${GRAPH_MODELING_RECOMMENDER_KEYCLOAK_LOGIN_CLIENTSECRET}"
   fi
+
+  #
+  # Dedicated Keycloak clients of the addons, created by the Keycloak 2.7.0 realm migration.
+  # Required by the migration even if the addons are disabled.
+  #
+  ensure_addon_client_secret ADF_KEYCLOAK_LOGIN_CLIENTSECRET \
+                             ${ADF_KEYCLOAK_CLIENT_SECRET_NAME} ADF_OAUTH2_CLIENT_SECRET
+  ensure_addon_client_secret SEMANTIC_WORKBENCH_KEYCLOAK_LOGIN_CLIENTSECRET \
+                             ${SEMANTIC_WORKBENCH_KEYCLOAK_CLIENT_SECRET_NAME} WORKBENCH_OAUTH2_CLIENT_SECRET
+  ensure_addon_client_secret GRAPHVIEWS_KEYCLOAK_LOGIN_CLIENTSECRET \
+                             ${GRAPHVIEWS_KEYCLOAK_CLIENT_SECRET_NAME} GRAPHVIEWS_OAUTH2_CLIENT_SECRET
 
   #
   # GraphDB

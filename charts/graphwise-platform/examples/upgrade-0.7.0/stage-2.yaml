@@ -1,0 +1,31 @@
+# Stage 2 of the upgrade from chart 0.6.x to 0.7.0. See ../../UPGRADE.md.
+#
+# Apply it with chart 0.7.0, on top of your own (updated) values:
+#   helm upgrade graphwise-platform graphwise-platform/graphwise-platform --version 0.7.0 \
+#     --namespace graphwise-platform --values values.yaml --values stage-2.yaml
+#
+# Updates only Keycloak to 2.7.0, which migrates the realm. Graph Modeling and its addons stay stopped.
+# Elasticsearch stays at 9.5.7 until stage 3: Elasticsearch cannot be downgraded, so if the Keycloak migration has to be
+# rolled back, the Elasticsearch data is not affected yet.
+
+keycloak:
+  replicas: 1
+
+elasticsearch:
+  image:
+    tag: 9.5.7
+
+graph-modeling:
+  replicas: 0
+
+adf:
+  replicas: 0
+
+semantic-workbench:
+  replicas: 0
+
+graphviews:
+  replicas: 0
+
+mirror-app:
+  replicas: 0

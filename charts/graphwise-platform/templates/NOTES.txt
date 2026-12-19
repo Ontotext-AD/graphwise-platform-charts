@@ -55,7 +55,7 @@ GraphDB is disabled
 Graph Modeling is enabled
   url: {{ include "graphwise-platform.graph-modeling.url" . }}/PoolParty
   image: {{ include "poolparty.image" (index .Subcharts "graph-modeling") }}
-  replicas: 1
+  replicas: {{ (index .Subcharts "graph-modeling").Values.replicas }}
 {{- else }}
 Graph Modeling is disabled
 {{- end }}
@@ -65,7 +65,7 @@ Graph Modeling is disabled
 ADF is enabled
   url: {{ tpl .Values.adf.configuration.externalUrl . }}
   image: {{ include "adf.image" .Subcharts.adf }}
-  replicas: 1
+  replicas: {{ .Subcharts.adf.Values.replicas }}
 {{- else }}
 ADF is disabled
 {{- end }}
@@ -75,7 +75,7 @@ ADF is disabled
 GraphViews is enabled
   url: {{ tpl .Values.graphviews.configuration.externalUrl . }}
   image: {{ include "graphviews.image" .Subcharts.graphviews }}
-  replicas: 1
+  replicas: {{ .Subcharts.graphviews.Values.replicas }}
 {{- else }}
 GraphViews is disabled
 {{- end }}
@@ -85,7 +85,7 @@ GraphViews is disabled
 Semantic Workbench is enabled
   url: {{ tpl (index .Values "semantic-workbench").configuration.externalUrl . }}
   image: {{ include "semantic-workbench.image" (index .Subcharts "semantic-workbench") }}
-  replicas: 1
+  replicas: {{ (index .Subcharts "semantic-workbench").Values.replicas }}
 {{- else }}
 Semantic Workbench is disabled
 {{- end }}
@@ -95,7 +95,7 @@ Semantic Workbench is disabled
 Mirror App is enabled
   url: {{ tpl (index .Values "mirror-app").configuration.externalUrl . }}/ui
   image: {{ include "mirror-app.image" (index .Subcharts "mirror-app") }}
-  replicas: 1
+  replicas: {{ (index .Subcharts "mirror-app").Values.replicas }}
 {{- else }}
 Mirror App is disabled
 {{- end }}
