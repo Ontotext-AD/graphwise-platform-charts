@@ -11,7 +11,7 @@ Changelog for the Graphwise Platform Helm chart.
   credentials. The upgrade from 0.6.x must be done in stages, see [UPGRADE.md](UPGRADE.md).
 - Keycloak requires three new client secrets, even if the addons are disabled: `ADF_KEYCLOAK_LOGIN_CLIENTSECRET`,
   `SEMANTIC_WORKBENCH_KEYCLOAK_LOGIN_CLIENTSECRET` and `GRAPHVIEWS_KEYCLOAK_LOGIN_CLIENTSECRET` in the
-  `keycloak-graph-modeling-secret-properties` Secret. Without them the realm migration does not run.
+  `keycloak-graph-modeling-secret-properties` Secret. Without them the Keycloak pods don't start.
 - ADF, Semantic Workbench and GraphViews read their client secret from a dedicated Secret: `adf-keycloak-client`
   (`ADF_OAUTH2_CLIENT_SECRET`), `semantic-workbench-keycloak-client` (`WORKBENCH_OAUTH2_CLIENT_SECRET`) and
   `graphviews-keycloak-client` (`GRAPHVIEWS_OAUTH2_CLIENT_SECRET`). The defaults of `adf.extraEnv`,

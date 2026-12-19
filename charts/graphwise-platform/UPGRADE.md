@@ -23,7 +23,8 @@ new image. Graph Automation and GraphRAG keep running, but can't log in while Ke
 The stage values are in [examples/upgrade-0.7.0](examples/upgrade-0.7.0) of this repository. They aren't part of the
 packaged chart, so download them or check out the `graphwise-platform-0.7.0` tag.
 
-On a kind cluster with all addons enabled, stage 2 took 2 minutes and stage 3 about 12 minutes.
+On a kind cluster with all addons enabled and the images already pulled, stage 2 and stage 3 took about 2 minutes
+each.
 
 ### Before you start
 
@@ -31,13 +32,14 @@ On a kind cluster with all addons enabled, stage 2 took 2 minutes and stage 3 ab
    downgraded once it has started on the existing data, and the realm migration can't be undone.
 2. Use the same values and the same release name and namespace as for the installed release. The commands below use
    `graphwise-platform` for both and `my-values.yaml` for your values.
-3. Remove the following settings from your values, because the new addon charts fail on them:
+3. Remove the following settings from your values, both from `extraEnv` and from `configuration.properties` of the
+   addon, because the new addon charts fail on them:
 
-   | Remove                                                                                 | Replaced by                                                 |
-   |----------------------------------------------------------------------------------------|-------------------------------------------------------------|
-   | `adf.extraEnv` `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_PPT_CLIENTSECRET`             | `ADF_OAUTH2_CLIENT_SECRET` in the `adf-keycloak-client` Secret |
-   | `semantic-workbench.extraEnv` `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_PPT_CLIENTSECRET` | `WORKBENCH_OAUTH2_CLIENT_SECRET` in the `semantic-workbench-keycloak-client` Secret |
-   | `graphviews.extraEnv` `PP_USERNAME` and `PP_PASSWORD`                                    | `GRAPHVIEWS_OAUTH2_CLIENT_SECRET` in the `graphviews-keycloak-client` Secret |
+   | Addon                | Remove                                                                                                          | Replaced by                                                                          |
+   |----------------------|-----------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|
+   | `adf`                | `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_PPT_CLIENTSECRET`, `spring.security.oauth2.client.registration.ppt.client-secret` | `ADF_OAUTH2_CLIENT_SECRET` in the `adf-keycloak-client` Secret                         |
+   | `semantic-workbench` | `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_PPT_CLIENTSECRET`, `spring.security.oauth2.client.registration.ppt.client-secret` | `WORKBENCH_OAUTH2_CLIENT_SECRET` in the `semantic-workbench-keycloak-client` Secret     |
+   | `graphviews`         | `PP_USERNAME`, `PP_PASSWORD`, `pp.username`, `pp.password`                                                      | `GRAPHVIEWS_OAUTH2_CLIENT_SECRET` in the `graphviews-keycloak-client` Secret           |
 
    If you override `extraEnv` of these addons for other reasons, keep only your own entries.
 4. Decide who gets access to the addons. After the migration, ADF and Semantic Workbench, and GraphViews in secured
@@ -84,8 +86,8 @@ stops all pods.
 ### Add the new client secrets
 
 Keycloak 2.7.0 needs three new keys in the `keycloak-graph-modeling-secret-properties` Secret, and each addon reads the
-same value from its own Secret. **Without the keys in the Keycloak Secret, the migration doesn't run and reports no
-error.**
+same value from its own Secret. **Without the keys in the Keycloak Secret, the Keycloak pods don't start in stage 2**
+(`CreateContainerConfigError`).
 
 | Key in `keycloak/keycloak-graph-modeling-secret-properties` | Secret in the platform namespace and its key                       |
 |-------------------------------------------------------------|--------------------------------------------------------------------|
