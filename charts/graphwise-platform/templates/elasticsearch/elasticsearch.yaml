@@ -38,6 +38,9 @@ spec:
       podTemplate:
         spec:
           serviceAccountName: {{ coalesce .Values.elasticsearch.serviceAccount.name .Values.elasticsearch.name }}
+          {{- with .Values.elasticsearch.podSecurityContext }}
+          securityContext: {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with .Values.elasticsearch.nodeSelector }}
           nodeSelector: {{- tpl (toYaml .) $ | nindent 12 }}
           {{- end }}

@@ -2,6 +2,52 @@
 
 Changelog for the Graphwise Platform Helm chart.
 
+## 0.7.0
+
+### Breaking
+
+- Updated Graph Modeling to 10.4.0 and Keycloak to 2.7.0. The Keycloak 2.7.0 realm migration creates dedicated clients
+  for ADF, Semantic Workbench and GraphViews, which no longer use the shared `ppt` client or the Graph Modeling admin
+  credentials. The upgrade from 0.6.x must be done in stages, see [UPGRADE.md](UPGRADE.md).
+- Keycloak requires three new client secrets, even if the addons are disabled: `ADF_KEYCLOAK_LOGIN_CLIENTSECRET`,
+  `SEMANTIC_WORKBENCH_KEYCLOAK_LOGIN_CLIENTSECRET` and `GRAPHVIEWS_KEYCLOAK_LOGIN_CLIENTSECRET` in the
+  `keycloak-graph-modeling-secret-properties` Secret. Without them the Keycloak pods don't start.
+- ADF, Semantic Workbench and GraphViews read their client secret from a dedicated Secret: `adf-keycloak-client`
+  (`ADF_OAUTH2_CLIENT_SECRET`), `semantic-workbench-keycloak-client` (`WORKBENCH_OAUTH2_CLIENT_SECRET`) and
+  `graphviews-keycloak-client` (`GRAPHVIEWS_OAUTH2_CLIENT_SECRET`). The defaults of `adf.extraEnv`,
+  `semantic-workbench.extraEnv` and `graphviews.extraEnv` are now empty. The addon charts fail when the removed settings
+  (`SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_PPT_CLIENTSECRET`, `PP_USERNAME`, `PP_PASSWORD`) are still set.
+- After the migration, access to ADF and Semantic Workbench, and to GraphViews in secured mode, requires the `user` role
+  of the respective client. By default only `superadmin` has it. See `keycloak.configuration.properties` for the
+  migration options that grant it to existing users or groups.
+
+### Updated
+
+- Updated `poolparty` chart to version 2.0.0 with Graph Modeling 10.4.0
+- Updated `adf` chart to version 2.0.0 with ADF 1.10.0
+- Updated `semantic-workbench` chart to version 2.0.0 with Semantic Workbench 2.6.1, which requires the `TAGGING_PLUS`
+  licence feature
+- Updated `graphviews` chart to version 0.3.0 with GraphViews 1.1.0
+- Updated `mirror-app` chart to version 1.2.1 with Mirror App 2.7.1
+- Updated Keycloak to version 2.7.0 (`ontotext/poolparty-keycloak:2.7.0`)
+- Updated Elasticsearch to version 9.6.0 (`ontotext/poolparty-elasticsearch:9.6.0`)
+- `secrets.autogenerate` and `scripts/secrets.sh create_secrets` generate the addon client secrets. Running
+  `secrets.sh create_secrets` on an existing installation adds the missing keys and keeps all existing values.
+  `secrets.autogenerate` creates each addon Secret in the addon's namespace, and uses an existing Secret of the same
+  name that the release doesn't manage instead of creating it.
+
+- Added `elasticsearch.podSecurityContext`, which by default runs Elasticsearch with user 1000 and group 0. The
+  `ontotext/poolparty-elasticsearch:9.6.0` image sets its user by name, which Kubernetes doesn't accept for the
+  `runAsNonRoot` init containers of ECK.
+
+### New
+
+- Added `UPGRADE.md` and the stage values in `examples/upgrade-0.7.0/` for the upgrade from 0.6.x.
+
+### Fixed
+
+- The deployment notes show the configured number of replicas for Graph Modeling and its addons.
+
 ## 0.6.0
 
 ### Updated

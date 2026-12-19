@@ -137,6 +137,11 @@ helm upgrade --install --dependency-update --namespace graphwise-platform graphw
 > If you are using Helm v4, you need to add the `--server-side=false` flag due
 > to https://github.com/elastic/cloud-on-k8s/issues/8975
 
+## Upgrade
+
+Check [CHANGELOG.md](CHANGELOG.md) for the changes of each version. Some versions need additional steps, which
+[UPGRADE.md](UPGRADE.md) describes. The upgrade from 0.6.x to 0.7.0 must be done in stages.
+
 ## Uninstall
 
 To remove the Graphwise Platform from your cluster, use the following command:

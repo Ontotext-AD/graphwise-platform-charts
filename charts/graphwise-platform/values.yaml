@@ -111,7 +111,7 @@ elasticsearch:
   image:
     registry: docker.io
     repository: ontotext/poolparty-elasticsearch
-    tag: 9.5.7
+    tag: 9.6.0
     digest: ""
 
   # Number of Elasticsearch nodes to deploy in the cluster.
@@ -184,6 +184,17 @@ elasticsearch:
   # Additional environment variables to provide to the Elasticsearch cluster.
   # Values are processed as Helm templates with the tpl function.
   env: []
+
+  # Security context for the Elasticsearch cluster pods. It replaces the ECK default (fsGroup 1000).
+  # The ontotext/poolparty-elasticsearch 9.6.0 image sets its user by name ("elasticsearch"), and the ECK init containers
+  # run with runAsNonRoot, so Kubernetes refuses to start them unless the pod sets a numeric user.
+  # Ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+  podSecurityContext:
+    runAsUser: 1000
+    runAsGroup: 0
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
 
   # Resource configurations for the Elasticsearch cluster pods.
   # Ref: https://kubernetes.io/docs/tasks/configure-pod-container/assign-pods-nodes/
@@ -269,7 +280,7 @@ keycloak:
   image:
     registry: docker.io
     repository: ontotext/poolparty-keycloak
-    tag: 2.6.3
+    tag: 2.7.0
     digest: ""
 
   # Number of Keycloak instances to deploy.
@@ -290,6 +301,19 @@ keycloak:
       POOLPARTY_KEYCLOAK_REALM: poolparty
       SUPERADMIN_REQUIRES_ACTIONS: false
       JAVA_OPTS_APPEND: "-XX:-UseBASE64Intrinsics"
+      # Options of the Keycloak 2.7.0 realm migration. They apply only once, when an existing realm is migrated to
+      # 2.7.0. Access to ADF and Semantic Workbench, and to GraphViews in secured mode, requires the "user" client role
+      # of the respective client. By default, the migration grants it through the groups /ADF_Users,
+      # /SemanticWorkbench_Users and /GraphViews_Users and adds only the superadmin user to them.
+      #
+      # Path of an existing group that receives the "user" client role instead of the default group.
+      ADF_MIGRATION_USER_GROUP_PATH: null
+      SEMANTIC_WORKBENCH_MIGRATION_USER_GROUP_PATH: null
+      GRAPHVIEWS_MIGRATION_USER_GROUP_PATH: null
+      # Comma-separated usernames that the migration adds to the respective group.
+      ADF_MIGRATION_USERS: null
+      SEMANTIC_WORKBENCH_MIGRATION_USERS: null
+      GRAPHVIEWS_MIGRATION_USERS: null
 
     # Reference to a Secret object containing the credentials for the Keycloak admin user.
     # This is used only during the initial Keycloak bootstrap which initializes the instance.
@@ -300,9 +324,12 @@ keycloak:
       adminPasswordKey: KEYCLOAK_ADMIN_PASSWORD
 
     # Reference to a Secret object containing credentials for the Graph Modeling realm and clients.
-    # This is used only during the initial Keycloak bootstrap which initializes the instance and imports a dedicated
-    # realm for the Graphwise Platform.
-    # Consecutive Keycloak restarts will not use the credentials from the Secret.
+    # This is used during the initial Keycloak bootstrap which initializes the instance and imports a dedicated
+    # realm for the Graphwise Platform, and by the realm migrations that run when the Keycloak image is updated.
+    #
+    # The ADF, Semantic Workbench and GraphViews client secrets are required even if these addons are disabled:
+    # without them the Keycloak pods don't start. Each value must match the client secret that the respective addon
+    # uses, see adf, semantic-workbench and graphviews below.
     graphModelingSecret:
       name: keycloak-graph-modeling-secret-properties
       adminPasswordKey: POOLPARTY_SUPER_ADMIN_PASSWORD
@@ -310,6 +337,9 @@ keycloak:
       extractorClientSecretKey: EXTRACTOR_KEYCLOAK_LOGIN_CLIENTSECRET
       graphSearchClientSecretKey: PPGS_KEYCLOAK_LOGIN_CLIENTSECRET
       recommenderClientSecretKey: RECOMMENDER_KEYCLOAK_LOGIN_CLIENTSECRET
+      adfClientSecretKey: ADF_KEYCLOAK_LOGIN_CLIENTSECRET
+      semanticWorkbenchClientSecretKey: SEMANTIC_WORKBENCH_KEYCLOAK_LOGIN_CLIENTSECRET
+      graphViewsClientSecretKey: GRAPHVIEWS_KEYCLOAK_LOGIN_CLIENTSECRET
 
   # Additional environment variables to provide to the Keycloak pods.
   # Values are processed as Helm templates with the tpl function.
@@ -904,20 +934,20 @@ adf:
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_AUTHORIZATION_URI: '{{ include "graphwise-platform.url" . }}/auth/realms/poolparty/protocol/openid-connect/auth'
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: '{{ include "graphwise-platform.url" . }}/auth/realms/poolparty'
 
+    propertiesOverrides:
+      # Reference to an existing Secret with the secret of the dedicated "adf" Keycloak client, in the key
+      # ADF_OAUTH2_CLIENT_SECRET. The value must match ADF_KEYCLOAK_LOGIN_CLIENTSECRET in the Keycloak Secret, see
+      # keycloak.configuration.graphModelingSecret. All keys of this Secret are exposed to ADF as environment variables,
+      # so keep it dedicated to ADF.
+      existingSecret: adf-keycloak-client
+
   # Ingress configuration.
   # Refer to the official chart for further details.
   ingress:
     enabled: false
 
   # Additional environment variables to be set in the ADF container.
-  # Note the reference to the Kubernetes Secret: If you have created it with a different name, you need
-  # to update it here.
-  extraEnv:
-    - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_PPT_CLIENTSECRET
-      valueFrom:
-        secretKeyRef:
-          name: graph-modeling-secret-properties
-          key: POOLPARTY_PPT_KEYCLOAK_LOGIN_CLIENTSECRET
+  extraEnv: []
 
   # Persistence configurations for ADF.
   persistence:
@@ -965,6 +995,15 @@ graphviews:
     # GraphViews configuration properties.
     properties:
       PP_URL: http://graph-modeling:8080
+      KEYCLOAK_PUBLIC_URL: '{{ include "graphwise-platform.url" . }}/auth'
+      KEYCLOAK_INTERNAL_URL: http://keycloak-service.keycloak:8080/auth
+      KEYCLOAK_REALM: poolparty
+
+    # Reference to an existing Secret with the secret of the dedicated "graphviews" Keycloak client, in the key
+    # GRAPHVIEWS_OAUTH2_CLIENT_SECRET. The value must match GRAPHVIEWS_KEYCLOAK_LOGIN_CLIENTSECRET in the Keycloak
+    # Secret, see keycloak.configuration.graphModelingSecret. All keys of this Secret are exposed to GraphViews as
+    # environment variables, so keep it dedicated to GraphViews.
+    existingSecret: graphviews-keycloak-client
 
   # Ingress configuration.
   # Refer to the official chart for further details.
@@ -972,19 +1011,7 @@ graphviews:
     enabled: false
 
   # Additional environment variables to be set in the GraphViews container.
-  # Note the references to the Kubernetes Secrets: If you have created them with different names, you need
-  # to update them here.
-  extraEnv:
-    - name: PP_USERNAME
-      valueFrom:
-        secretKeyRef:
-          name: graph-modeling-admin-credentials
-          key: username
-    - name: PP_PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: graph-modeling-admin-credentials
-          key: password
+  extraEnv: []
 
   # Selector labels to match when selecting nodes.
   nodeSelector: {}
@@ -1032,20 +1059,20 @@ semantic-workbench:
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_AUTHORIZATION_URI: '{{ include "graphwise-platform.url" . }}/auth/realms/poolparty/protocol/openid-connect/auth'
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: '{{ include "graphwise-platform.url" . }}/auth/realms/poolparty'
 
+    propertiesOverrides:
+      # Reference to an existing Secret with the secret of the dedicated "semantic-workbench" Keycloak client, in the
+      # key WORKBENCH_OAUTH2_CLIENT_SECRET. The value must match SEMANTIC_WORKBENCH_KEYCLOAK_LOGIN_CLIENTSECRET in the
+      # Keycloak Secret, see keycloak.configuration.graphModelingSecret. All keys of this Secret are exposed to
+      # Semantic Workbench as environment variables, so keep it dedicated to Semantic Workbench.
+      existingSecret: semantic-workbench-keycloak-client
+
   # Ingress configuration.
   # Refer to the official chart for further details.
   ingress:
     enabled: false
 
   # Additional environment variables to be set in the Semantic Workbench container.
-  # Note the reference to the Kubernetes Secret: If you have created it with a different name, you need
-  # to update it here.
-  extraEnv:
-    - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_PPT_CLIENTSECRET
-      valueFrom:
-        secretKeyRef:
-          name: graph-modeling-secret-properties
-          key: POOLPARTY_PPT_KEYCLOAK_LOGIN_CLIENTSECRET
+  extraEnv: []
 
   # Persistence configurations for Semantic Workbench.
   persistence:

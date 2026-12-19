@@ -123,6 +123,22 @@ spec:
                   secretKeyRef:
                     name: {{ .Values.keycloak.configuration.graphModelingSecret.name }}
                     key: {{ .Values.keycloak.configuration.graphModelingSecret.recommenderClientSecretKey }}
+              # Addon client credentials, required by the Keycloak 2.7.0 realm migration
+              - name: ADF_KEYCLOAK_LOGIN_CLIENTSECRET
+                valueFrom:
+                  secretKeyRef:
+                    name: {{ .Values.keycloak.configuration.graphModelingSecret.name }}
+                    key: {{ .Values.keycloak.configuration.graphModelingSecret.adfClientSecretKey }}
+              - name: SEMANTIC_WORKBENCH_KEYCLOAK_LOGIN_CLIENTSECRET
+                valueFrom:
+                  secretKeyRef:
+                    name: {{ .Values.keycloak.configuration.graphModelingSecret.name }}
+                    key: {{ .Values.keycloak.configuration.graphModelingSecret.semanticWorkbenchClientSecretKey }}
+              - name: GRAPHVIEWS_KEYCLOAK_LOGIN_CLIENTSECRET
+                valueFrom:
+                  secretKeyRef:
+                    name: {{ .Values.keycloak.configuration.graphModelingSecret.name }}
+                    key: {{ .Values.keycloak.configuration.graphModelingSecret.graphViewsClientSecretKey }}
               # GraphDB
               - name: GRAPHDB_PUBLIC_URL
                 value: {{ include "graphwise-platform.graphdb.url" . }}

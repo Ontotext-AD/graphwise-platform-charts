@@ -7,7 +7,7 @@ description: |
   Umbrella chart for deploying Graphwise Platform:
   The Enterprise AI Platform that turns fragmented data into hallucination-free business outcomes.
 type: application
-version: 0.6.0
+version: 0.7.0
 kubeVersion: ^1.34.0-0
 home: https://graphwise.ai/
 icon: https://graphwise.ai/wp-content/uploads/2024/10/cropped-graphwise_favicon-192x192.png
@@ -39,38 +39,38 @@ dependencies:
 
   # Graph Modeling fka PoolParty
   # https://github.com/poolparty-semantic-suite/charts
-  # Graph Modeling 10.3.4
+  # Graph Modeling 10.4.0
   - name: poolparty
-    version: 1.1.3
+    version: 2.0.0
     repository: https://poolparty-semantic-suite.github.io/charts
     alias: graph-modeling
     condition: graph-modeling.enabled
 
   # https://github.com/poolparty-semantic-suite/charts
-  # ADF 1.9.1
+  # ADF 1.10.0
   - name: adf
-    version: 1.1.2
+    version: 2.0.0
     repository: https://poolparty-semantic-suite.github.io/charts
     condition: adf.enabled
 
   # https://github.com/poolparty-semantic-suite/charts
-  # GraphViews 1.0.2
+  # GraphViews 1.1.0
   - name: graphviews
-    version: 0.2.2
+    version: 0.3.0
     repository: https://poolparty-semantic-suite.github.io/charts
     condition: graphviews.enabled
 
   # https://github.com/poolparty-semantic-suite/charts
-  # Semantic Workbench 2.5.1
+  # Semantic Workbench 2.6.1
   - name: semantic-workbench
-    version: 1.1.2
+    version: 2.0.0
     repository: https://poolparty-semantic-suite.github.io/charts
     condition: semantic-workbench.enabled
 
   # https://github.com/poolparty-semantic-suite/charts
-  # MirrorApp 2.7.0
+  # MirrorApp 2.7.1
   - name: mirror-app
-    version: 1.2.0
+    version: 1.2.1
     repository: https://poolparty-semantic-suite.github.io/charts
     condition: mirror-app.enabled
 

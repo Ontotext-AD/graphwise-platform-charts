@@ -1,0 +1,36 @@
+# Stage 1 of the upgrade from chart 0.6.x to 0.7.0. See ../../UPGRADE.md.
+#
+# Apply it with chart 0.6.x, on top of your own values:
+#   helm upgrade graphwise-platform graphwise-platform/graphwise-platform --version 0.6.0 \
+#     --namespace graphwise-platform --reset-values --values values.yaml --values stage-1.yaml
+#
+# Stops Graph Modeling and its addons, so that nothing uses Keycloak while its realm is migrated in stage 2, and runs
+# Keycloak with a single instance, so that the migration runs once.
+# The PVCs of the stopped StatefulSets are kept, also if your values delete them on scale-down.
+
+keycloak:
+  replicas: 1
+
+graph-modeling:
+  replicas: 0
+  persistence:
+    volumeClaimRetentionPolicy:
+      whenScaled: Retain
+
+adf:
+  replicas: 0
+  persistence:
+    volumeClaimRetentionPolicy:
+      whenScaled: Retain
+
+semantic-workbench:
+  replicas: 0
+  persistence:
+    volumeClaimRetentionPolicy:
+      whenScaled: Retain
+
+graphviews:
+  replicas: 0
+
+mirror-app:
+  replicas: 0

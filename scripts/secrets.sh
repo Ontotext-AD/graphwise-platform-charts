@@ -23,6 +23,10 @@ export GRAPHDB_CLUSTER_TOKEN_SECRET_NAME="graphdb-cluster-token"
 export GRAPH_MODELING_SECRET_PROPERTIES_SECRET_NAME="graph-modeling-secret-properties"
 export GRAPH_MODELING_ADMIN_CREDENTIALS_SECRET_NAME="graph-modeling-admin-credentials"
 
+export ADF_KEYCLOAK_CLIENT_SECRET_NAME="adf-keycloak-client"
+export SEMANTIC_WORKBENCH_KEYCLOAK_CLIENT_SECRET_NAME="semantic-workbench-keycloak-client"
+export GRAPHVIEWS_KEYCLOAK_CLIENT_SECRET_NAME="graphviews-keycloak-client"
+
 export GRAPH_AUTOMATION_WORKFLOWS_ENCRYPTION_SECRET_NAME="graph-automation-workflows-encryption"
 export GRAPH_AUTOMATION_WORKFLOWS_TASK_RUNNERS_TOKEN_SECRET_NAME="graph-automation-workflows-task-runners-token"
 export GRAPH_AUTOMATION_WORKFLOWS_POSTGRES_PASSWORD_SECRET_NAME="graph-automation-workflows-postgres-password"
@@ -61,7 +65,8 @@ usage() {
   echo
   echo "Available functions:"
   echo " cleanup_secrets"
-  echo " create_secrets"
+  echo " create_secrets          Creates missing Secrets and adds missing addon client secrets to existing ones."
+  echo "                         Safe to run again, for example when upgrading the platform."
 }
 
 check_binary() {
@@ -84,6 +89,88 @@ secret_exists() {
   kubectl -n "$namespace" get secret "$secret_name" >/dev/null 2>&1
 }
 
+# Prints the base64-encoded value of a key in a Secret as stored in Kubernetes, or nothing if the Secret or the key does
+# not exist. Fails if the Secret can't be read, so that an API error isn't mistaken for a missing value.
+secret_data() {
+  local namespace="$1"
+  local secret_name="$2"
+  local key="$3"
+  local encoded
+
+  if ! encoded="$(kubectl -n "$namespace" get secret "$secret_name" --ignore-not-found \
+                    -o go-template="{{ with .data }}{{ with index . \"$key\" }}{{ . }}{{ end }}{{ end }}")"; then
+    echo "Error: Can't read Secret ${namespace}/${secret_name}" >&2
+    return 1
+  fi
+  printf '%s' "$encoded"
+}
+
+# Succeeds if the Secret exists, fails with an error if it can't be read, and prints "absent" if it doesn't exist.
+secret_presence() {
+  local namespace="$1"
+  local secret_name="$2"
+  local name
+
+  if ! name="$(kubectl -n "$namespace" get secret "$secret_name" --ignore-not-found -o name)"; then
+    echo "Error: Can't read Secret ${namespace}/${secret_name}" >&2
+    return 1
+  fi
+  if [[ -n "$name" ]]; then echo "present"; else echo "absent"; fi
+}
+
+# Ensures that a Keycloak client secret exists with the same value in the Keycloak Secret and in the addon's Secret.
+# Keeps existing values, copies a value that exists on one side only, and generates a value if it exists on neither.
+# Values are handled base64-encoded, as Kubernetes stores them, and passed to kubectl through stdin.
+ensure_addon_client_secret() {
+  local keycloak_key="$1"
+  local addon_secret_name="$2"
+  local addon_key="$3"
+  local keycloak_secret="${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}"
+  local keycloak_presence addon_presence keycloak_data addon_data data
+
+  keycloak_presence="$(secret_presence "${KEYCLOAK_NAMESPACE}" "${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}")" || return 1
+  if [[ "$keycloak_presence" != "present" ]]; then
+    echo "Error: Secret ${keycloak_secret} does not exist" >&2
+    return 1
+  fi
+  addon_presence="$(secret_presence "${PLATFORM_NAMESPACE}" "$addon_secret_name")" || return 1
+
+  keycloak_data="$(secret_data "${KEYCLOAK_NAMESPACE}" "${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}" "$keycloak_key")" || return 1
+  addon_data=""
+  if [[ "$addon_presence" == "present" ]]; then
+    addon_data="$(secret_data "${PLATFORM_NAMESPACE}" "$addon_secret_name" "$addon_key")" || return 1
+  fi
+
+  if [[ -n "$keycloak_data" && -n "$addon_data" && "$keycloak_data" != "$addon_data" ]]; then
+    echo "Error: ${keycloak_key} in ${keycloak_secret} and ${addon_key} in ${PLATFORM_NAMESPACE}/${addon_secret_name}" \
+         "differ. Set both to the same value." >&2
+    return 1
+  fi
+
+  data="${keycloak_data:-$addon_data}"
+  if [[ -z "$data" ]]; then
+    data="$(openssl rand -hex 16 | tr -d '\n' | base64 | tr -d '\n')" || return 1
+    [[ -n "$data" ]] || { echo "Error: Can't generate a value for ${keycloak_key}" >&2; return 1; }
+  fi
+
+  if [[ -n "$keycloak_data" ]]; then
+    echo "Key ${keycloak_key} in ${keycloak_secret} already exists, skipping..."
+  else
+    kubectl --namespace "${KEYCLOAK_NAMESPACE}" patch secret "${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}" \
+            --type merge --patch-file /dev/stdin <<< "{\"data\":{\"${keycloak_key}\":\"${data}\"}}"
+  fi
+
+  if [[ -n "$addon_data" ]]; then
+    echo "Key ${addon_key} in ${PLATFORM_NAMESPACE}/${addon_secret_name} already exists, skipping..."
+  elif [[ "$addon_presence" == "present" ]]; then
+    kubectl --namespace "${PLATFORM_NAMESPACE}" patch secret "$addon_secret_name" \
+            --type merge --patch-file /dev/stdin <<< "{\"data\":{\"${addon_key}\":\"${data}\"}}"
+  else
+    kubectl --namespace "${PLATFORM_NAMESPACE}" create -f - <<< "{\"apiVersion\":\"v1\",\"kind\":\"Secret\",\"type\":\"Opaque\",
+      \"metadata\":{\"name\":\"${addon_secret_name}\"},\"data\":{\"${addon_key}\":\"${data}\"}}"
+  fi
+}
+
 cleanup_secrets() {
   # Keycloak
   if secret_exists ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_ADMIN_CREDENTIALS_SECRET_NAME}; then
@@ -95,6 +182,13 @@ cleanup_secrets() {
   if secret_exists ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}; then
     kubectl -n ${KEYCLOAK_NAMESPACE} delete secret ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}
   fi
+  # Addon Keycloak clients
+  for secret_name in ${ADF_KEYCLOAK_CLIENT_SECRET_NAME} ${SEMANTIC_WORKBENCH_KEYCLOAK_CLIENT_SECRET_NAME} \
+                     ${GRAPHVIEWS_KEYCLOAK_CLIENT_SECRET_NAME}; do
+    if secret_exists ${PLATFORM_NAMESPACE} "$secret_name"; then
+      kubectl -n ${PLATFORM_NAMESPACE} delete secret "$secret_name"
+    fi
+  done
   # GraphDB
   if secret_exists ${PLATFORM_NAMESPACE} ${GRAPHDB_INITIAL_USERS_SECRET_NAME}; then
     kubectl -n ${PLATFORM_NAMESPACE} delete secret ${GRAPHDB_INITIAL_USERS_SECRET_NAME}
@@ -195,6 +289,17 @@ create_secrets() {
             --from-literal=PPGS_KEYCLOAK_LOGIN_CLIENTSECRET="${GRAPH_MODELING_GRAPH_SEARCH_KEYCLOAK_LOGIN_CLIENTSECRET}" \
             --from-literal=RECOMMENDER_KEYCLOAK_LOGIN_CLIENTSECRET="${GRAPH_MODELING_RECOMMENDER_KEYCLOAK_LOGIN_CLIENTSECRET}"
   fi
+
+  #
+  # Dedicated Keycloak clients of the addons, created by the Keycloak 2.7.0 realm migration.
+  # Required by the migration even if the addons are disabled.
+  #
+  ensure_addon_client_secret ADF_KEYCLOAK_LOGIN_CLIENTSECRET \
+                             ${ADF_KEYCLOAK_CLIENT_SECRET_NAME} ADF_OAUTH2_CLIENT_SECRET
+  ensure_addon_client_secret SEMANTIC_WORKBENCH_KEYCLOAK_LOGIN_CLIENTSECRET \
+                             ${SEMANTIC_WORKBENCH_KEYCLOAK_CLIENT_SECRET_NAME} WORKBENCH_OAUTH2_CLIENT_SECRET
+  ensure_addon_client_secret GRAPHVIEWS_KEYCLOAK_LOGIN_CLIENTSECRET \
+                             ${GRAPHVIEWS_KEYCLOAK_CLIENT_SECRET_NAME} GRAPHVIEWS_OAUTH2_CLIENT_SECRET
 
   #
   # GraphDB
