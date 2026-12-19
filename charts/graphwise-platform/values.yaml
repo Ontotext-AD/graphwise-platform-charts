@@ -328,8 +328,8 @@ keycloak:
     # realm for the Graphwise Platform, and by the realm migrations that run when the Keycloak image is updated.
     #
     # The ADF, Semantic Workbench and GraphViews client secrets are required even if these addons are disabled:
-    # without them the Keycloak 2.7.0 realm migration does not run. Each value must match the client secret that the
-    # respective addon uses, see adf, semantic-workbench and graphviews below.
+    # without them the Keycloak pods don't start. Each value must match the client secret that the respective addon
+    # uses, see adf, semantic-workbench and graphviews below.
     graphModelingSecret:
       name: keycloak-graph-modeling-secret-properties
       adminPasswordKey: POOLPARTY_SUPER_ADMIN_PASSWORD

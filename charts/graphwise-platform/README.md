@@ -90,7 +90,7 @@ necessary secrets.
 ../../scripts/secrets.sh create_secrets
 ```
 
-Or alternatively, enable `secrets.autogenerate` in `values.yaml` which will create the Secret automatically during the
+Or alternatively, enable `secrets.autogenrate` in `values.yaml` which will create the Secret automatically during the
 installation but this is more suited for test environments. For production, prefer to create the secrets outside of
 Helm's lifecycle.
 
