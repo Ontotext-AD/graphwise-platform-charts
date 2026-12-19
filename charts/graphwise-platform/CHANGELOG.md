@@ -33,6 +33,8 @@ Changelog for the Graphwise Platform Helm chart.
 - Updated Elasticsearch to version 9.6.0 (`ontotext/poolparty-elasticsearch:9.6.0`)
 - `secrets.autogenerate` and `scripts/secrets.sh create_secrets` generate the addon client secrets. Running
   `secrets.sh create_secrets` on an existing installation adds the missing keys and keeps all existing values.
+  `secrets.autogenerate` creates each addon Secret in the addon's namespace, and uses an existing Secret of the same
+  name that the release doesn't manage instead of creating it.
 
 - Added `elasticsearch.podSecurityContext`, which by default runs Elasticsearch with user 1000 and group 0. The
   `ontotext/poolparty-elasticsearch:9.6.0` image sets its user by name, which Kubernetes doesn't accept for the

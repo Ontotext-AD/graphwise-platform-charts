@@ -89,70 +89,86 @@ secret_exists() {
   kubectl -n "$namespace" get secret "$secret_name" >/dev/null 2>&1
 }
 
-# Prints the decoded value of a key in a Secret, or nothing if the Secret or the key does not exist.
-secret_value() {
+# Prints the base64-encoded value of a key in a Secret as stored in Kubernetes, or nothing if the Secret or the key does
+# not exist. Fails if the Secret can't be read, so that an API error isn't mistaken for a missing value.
+secret_data() {
   local namespace="$1"
   local secret_name="$2"
   local key="$3"
   local encoded
 
-  secret_exists "$namespace" "$secret_name" || return 0
-  encoded="$(kubectl -n "$namespace" get secret "$secret_name" -o go-template="{{ with index .data \"$key\" }}{{ . }}{{ end }}")"
-  if [[ -n "$encoded" ]]; then
-    printf '%s' "$encoded" | base64 -d
+  if ! encoded="$(kubectl -n "$namespace" get secret "$secret_name" --ignore-not-found \
+                    -o go-template="{{ with .data }}{{ with index . \"$key\" }}{{ . }}{{ end }}{{ end }}")"; then
+    echo "Error: Can't read Secret ${namespace}/${secret_name}" >&2
+    return 1
   fi
+  printf '%s' "$encoded"
 }
 
-#
-# Ensures that Keycloak and an addon use the same secret for the addon's dedicated Keycloak client.
-# The Keycloak 2.7.0 realm migration creates the client with the value from the Keycloak Secret, and the addon reads it
-# from its own Secret. Existing values are kept: the value is generated only if neither side has it.
-# Values are passed through files, not command-line arguments.
-#
+# Succeeds if the Secret exists, fails with an error if it can't be read, and prints "absent" if it doesn't exist.
+secret_presence() {
+  local namespace="$1"
+  local secret_name="$2"
+  local name
+
+  if ! name="$(kubectl -n "$namespace" get secret "$secret_name" --ignore-not-found -o name)"; then
+    echo "Error: Can't read Secret ${namespace}/${secret_name}" >&2
+    return 1
+  fi
+  if [[ -n "$name" ]]; then echo "present"; else echo "absent"; fi
+}
+
+# Ensures that a Keycloak client secret exists with the same value in the Keycloak Secret and in the addon's Secret.
+# Keeps existing values, copies a value that exists on one side only, and generates a value if it exists on neither.
+# Values are handled base64-encoded, as Kubernetes stores them, and passed to kubectl through stdin.
 ensure_addon_client_secret() {
   local keycloak_key="$1"
   local addon_secret_name="$2"
   local addon_key="$3"
-  local keycloak_value addon_value value tmp
+  local keycloak_secret="${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}"
+  local keycloak_presence addon_presence keycloak_data addon_data data
 
-  if ! secret_exists ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}; then
-    echo "Error: Secret ${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} does not exist" >&2
+  keycloak_presence="$(secret_presence "${KEYCLOAK_NAMESPACE}" "${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}")" || return 1
+  if [[ "$keycloak_presence" != "present" ]]; then
+    echo "Error: Secret ${keycloak_secret} does not exist" >&2
+    return 1
+  fi
+  addon_presence="$(secret_presence "${PLATFORM_NAMESPACE}" "$addon_secret_name")" || return 1
+
+  keycloak_data="$(secret_data "${KEYCLOAK_NAMESPACE}" "${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}" "$keycloak_key")" || return 1
+  addon_data=""
+  if [[ "$addon_presence" == "present" ]]; then
+    addon_data="$(secret_data "${PLATFORM_NAMESPACE}" "$addon_secret_name" "$addon_key")" || return 1
+  fi
+
+  if [[ -n "$keycloak_data" && -n "$addon_data" && "$keycloak_data" != "$addon_data" ]]; then
+    echo "Error: ${keycloak_key} in ${keycloak_secret} and ${addon_key} in ${PLATFORM_NAMESPACE}/${addon_secret_name}" \
+         "differ. Set both to the same value." >&2
     return 1
   fi
 
-  keycloak_value="$(secret_value ${KEYCLOAK_NAMESPACE} ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} "$keycloak_key")"
-  addon_value="$(secret_value ${PLATFORM_NAMESPACE} "$addon_secret_name" "$addon_key")"
-
-  if [[ -n "$keycloak_value" && -n "$addon_value" && "$keycloak_value" != "$addon_value" ]]; then
-    echo "Error: ${keycloak_key} in ${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} and ${addon_key}" \
-         "in ${PLATFORM_NAMESPACE}/${addon_secret_name} differ. Set both to the same value." >&2
-    return 1
+  data="${keycloak_data:-$addon_data}"
+  if [[ -z "$data" ]]; then
+    data="$(openssl rand -hex 16 | tr -d '\n' | base64 | tr -d '\n')" || return 1
+    [[ -n "$data" ]] || { echo "Error: Can't generate a value for ${keycloak_key}" >&2; return 1; }
   fi
 
-  value="${keycloak_value:-${addon_value:-$(openssl rand -hex 16)}}"
-  tmp="$(mktemp -d)"
-  chmod 700 "$tmp"
-  printf '%s' "$value" > "$tmp/value"
-
-  if [[ -n "$keycloak_value" ]]; then
-    echo "Key ${keycloak_key} in ${KEYCLOAK_NAMESPACE}/${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} already exists, skipping..."
+  if [[ -n "$keycloak_data" ]]; then
+    echo "Key ${keycloak_key} in ${keycloak_secret} already exists, skipping..."
   else
-    printf '{"data":{"%s":"%s"}}' "$keycloak_key" "$(base64 -w 0 < "$tmp/value")" > "$tmp/patch.json"
-    kubectl --namespace ${KEYCLOAK_NAMESPACE} patch secret ${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME} \
-            --type merge --patch-file "$tmp/patch.json"
+    kubectl --namespace "${KEYCLOAK_NAMESPACE}" patch secret "${KEYCLOAK_GRAPH_MODELING_SECRETS_SECRET_NAME}" \
+            --type merge --patch-file /dev/stdin <<< "{\"data\":{\"${keycloak_key}\":\"${data}\"}}"
   fi
 
-  if [[ -n "$addon_value" ]]; then
+  if [[ -n "$addon_data" ]]; then
     echo "Key ${addon_key} in ${PLATFORM_NAMESPACE}/${addon_secret_name} already exists, skipping..."
-  elif secret_exists ${PLATFORM_NAMESPACE} "$addon_secret_name"; then
-    printf '{"data":{"%s":"%s"}}' "$addon_key" "$(base64 -w 0 < "$tmp/value")" > "$tmp/patch.json"
-    kubectl --namespace ${PLATFORM_NAMESPACE} patch secret "$addon_secret_name" --type merge --patch-file "$tmp/patch.json"
+  elif [[ "$addon_presence" == "present" ]]; then
+    kubectl --namespace "${PLATFORM_NAMESPACE}" patch secret "$addon_secret_name" \
+            --type merge --patch-file /dev/stdin <<< "{\"data\":{\"${addon_key}\":\"${data}\"}}"
   else
-    kubectl --namespace ${PLATFORM_NAMESPACE} create secret generic "$addon_secret_name" \
-            --from-file="${addon_key}=$tmp/value"
+    kubectl --namespace "${PLATFORM_NAMESPACE}" create -f - <<< "{\"apiVersion\":\"v1\",\"kind\":\"Secret\",\"type\":\"Opaque\",
+      \"metadata\":{\"name\":\"${addon_secret_name}\"},\"data\":{\"${addon_key}\":\"${data}\"}}"
   fi
-
-  rm -rf "$tmp"
 }
 
 cleanup_secrets() {
